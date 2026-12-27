@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=JX11 Control
+Comment=Customise and manage the JX-11 Bluetooth ring
+Exec=jx11-control
+Icon=jx11-control
+Categories=Settings;HardwareSettings;
+Keywords=ring;remote;bluetooth;scroll;remap;buttons;
+StartupWMClass=jx11-control
