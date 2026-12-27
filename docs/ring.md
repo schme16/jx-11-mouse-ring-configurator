@@ -119,7 +119,9 @@ checked.
   under the mapped point of the screen.
 - GNOME hides the mouse cursor whenever a touchscreen is plugged in, and the ring is one each
   time it connects. The cursor comes back on the next movement of a mouse. JX11 Control makes
-  that movement itself once it has taken the ring over.
+  that movement itself once it has taken the ring over, which was not enough on the desktop
+  it was tried on. Its permission rule sets `LIBINPUT_IGNORE_DEVICE` on the touchscreen, so
+  that X and Wayland desktops never see one.
 - The link drops in bursts. Twice in one afternoon it dropped three to five times within a
   few minutes, then held for half an hour or more of use. Both bursts began with the first
   use after a long rest: once as the ring woke from sleep, once after nine idle minutes on

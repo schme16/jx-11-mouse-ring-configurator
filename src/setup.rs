@@ -6,11 +6,17 @@ pub const RULES_PATH: &str = "/etc/udev/rules.d/70-jx11-control.rules";
 
 /// Gives the person at the screen, and nobody else, access to the ring and to the virtual input
 /// device. "uaccess" is what desktops use for the same job with game controllers.
+///
+/// The last line keeps desktops from treating the ring as a touchscreen. It has no touch
+/// surface, and a desktop that sees a touchscreen appear hides the mouse cursor and takes the
+/// ring's strokes for taps until the app has taken the ring over.
 pub const RULES: &str = r#"# JX11 Control: lets the person at the screen read the ring and press keys for it.
 # Remove this file to undo it.
 KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", IMPORT{parent}="HID_NAME", ENV{HID_NAME}=="JX-*", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="JX-*", TAG+="uaccess"
+# The ring has no touch surface. Its "touchscreen" plays back canned strokes, which only JX11 Control reads.
+SUBSYSTEM=="input", ATTRS{name}=="JX-*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 "#;
 
 pub fn rules_installed() -> bool {

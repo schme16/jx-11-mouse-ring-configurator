@@ -76,8 +76,14 @@ ring's own input. Holding it back works two ways:
   Used when the first way is not allowed.
 
 Settings has an Install permissions button. It asks for your password and adds one udev rule
-(`jx11-control rules` prints it) that gives the person logged in at the computer access to the
-ring and to `/dev/uinput`.
+(`jx11-control rules` prints it, `jx11-control rules install` installs it) that gives the
+person logged in at the computer access to the ring and to `/dev/uinput`.
+
+The rule also tells the desktop to ignore the ring's touchscreen. The ring has no touch
+surface, and a desktop that sees a touchscreen appear hides the mouse cursor and takes the
+ring's strokes for taps until the app has taken the ring over. With the rule in place, a ring
+that is paused or not taken over still works as volume and media keys, and its strokes do
+nothing.
 
 ## Settings file
 

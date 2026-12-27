@@ -524,7 +524,14 @@ impl App {
         card(ui, |ui| {
             let s = &mut self.config.settings;
             widgets::switch(ui, &mut s.take_over, "Take over the ring");
-            note(ui, "On: only your mappings apply. Off: the ring behaves as it does without this app, tapping and stroking the screen like a finger.");
+            note(
+                ui,
+                if self.rules_ok {
+                    "On: only your mappings apply. Off: only the ring's own volume and media keys work. Its strokes and taps do nothing, because the permissions rule tells the desktop the ring is not a touchscreen."
+                } else {
+                    "On: only your mappings apply. Off: the ring behaves as it does without this app, tapping and stroking the screen like a finger."
+                },
+            );
             widgets::row_line(ui);
             ui.add_enabled_ui(focus::available(), |ui| widgets::switch(ui, &mut s.auto_switch, "Change profile with the focused program"));
             if focus::available() {
@@ -576,7 +583,7 @@ impl App {
                 ui.colored_label(pal().ok, "Holding back the ring's own input: in the kernel, which works everywhere");
             } else if x11 {
                 ui.label("Holding back the ring's own input: in the X server");
-                note(ui, "That works on X11 only. Installing the permissions makes it work on Wayland too, and before you log in to X.");
+                note(ui, "That works on X11 only, and the desktop still sees a touchscreen appear each time the ring connects, which hides the mouse cursor for a moment. Installing the permissions fixes both.");
             } else if self.status.attached && self.status.takeover == "failed" {
                 ui.colored_label(pal().danger, "Holding back the ring's own input: not possible without the permissions");
             }
@@ -586,7 +593,7 @@ impl App {
                 if ui
                     .add_enabled(!running, egui::Button::new(label))
                     .on_disabled_hover_text("Waiting for the password dialog.")
-                    .on_hover_text("Asks for your password, then adds one rule file that lets you, while logged in at this computer, read the ring and press keys for it.")
+                    .on_hover_text("Asks for your password, then adds one rule file. It lets you, while logged in at this computer, read the ring and press keys for it, and tells the desktop the ring is not a touchscreen.")
                     .clicked()
                 {
                     let (tx, rx) = std::sync::mpsc::channel();

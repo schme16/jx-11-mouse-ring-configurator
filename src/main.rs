@@ -41,6 +41,7 @@ Usage: jx11-control [command]
   start | restart    Start the background service, or stop it and start it again
   quit               Stop the background service
   rules              Print the device permission rule
+  rules install      Install it (asks for your password)
   --version          Print the version
 ";
 
@@ -331,6 +332,16 @@ fn main() {
                 1
             }
         }
+        Some("rules") if args.get(1).map(String::as_str) == Some("install") => match setup::install_rules() {
+            Ok(()) => {
+                println!("Installed {}. It applies the next time the ring connects.", setup::RULES_PATH);
+                0
+            }
+            Err(e) => {
+                println!("{e}");
+                1
+            }
+        },
         Some("rules") => {
             print!("{}", setup::RULES);
             0
