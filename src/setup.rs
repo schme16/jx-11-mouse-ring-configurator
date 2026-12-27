@@ -33,12 +33,30 @@ pub fn uinput_ok() -> bool {
     can("/dev/uinput", libc::W_OK)
 }
 
+/// What the administrator's shell runs to install the rules, with the rules as its first argument.
+///
+/// It writes the file, then applies it to the two devices the app needs at once: /dev/uinput and
+/// the ring's raw device. It leaves every input device alone. An X server answers a udev event
+/// for an input device by taking the device out and putting it back, and asking that of every
+/// keyboard and mouse at once crashed the X server and logged the person out (Xorg 21.1.12,
+/// 2026-12-27). The ring's own input devices pick the rules up the next time it connects.
+fn install_script() -> String {
+    format!(
+        "set -e
+printf '%s' \"$1\" > {RULES_PATH}
+udevadm control --reload
+udevadm trigger --subsystem-match=misc --sysname-match=uinput
+for h in /sys/class/hidraw/hidraw*; do
+    if grep -qs '^HID_NAME=JX-' \"$h/device/uevent\"; then udevadm trigger \"$h\"; fi
+done
+"
+    )
+}
+
 /// Installs the rules, asking for the administrator password in the desktop's own dialog.
 /// Blocks until that dialog is answered.
 pub fn install_rules() -> Result<(), String> {
-    let script = format!(
-        "printf '%s' \"$1\" > {RULES_PATH} && udevadm control --reload && udevadm trigger --subsystem-match=misc --subsystem-match=hidraw --subsystem-match=input"
-    );
+    let script = install_script();
     let out = std::process::Command::new("pkexec")
         .args(["sh", "-c", &script, "sh", RULES])
         .output()
@@ -145,5 +163,29 @@ pub fn set_menu(on: bool) -> Result<(), String> {
         write(&menu_path(), &desktop_entry(false))
     } else {
         remove(&menu_path())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A udev event for every input device crashed the X server, so the installer may only
+    /// name /dev/uinput and the ring's raw device.
+    #[test]
+    fn installer_leaves_input_devices_alone() {
+        let script = install_script();
+        assert!(!script.contains("subsystem-match=input"), "{script}");
+        assert!(!script.contains("subsystem-match=hidraw"), "{script}");
+        let triggers: Vec<&str> = script.lines().filter(|l| l.contains("udevadm trigger")).collect();
+        assert_eq!(triggers.len(), 2, "{script}");
+        assert!(triggers[0].ends_with("--subsystem-match=misc --sysname-match=uinput"), "{script}");
+        assert!(triggers[1].contains("udevadm trigger \"$h\""), "{script}");
+    }
+
+    #[test]
+    fn installer_is_a_valid_shell_script() {
+        let ok = std::process::Command::new("sh").args(["-n", "-c", &install_script()]).status();
+        assert!(ok.map(|s| s.success()).unwrap_or(false));
     }
 }
