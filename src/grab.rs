@@ -166,6 +166,15 @@ impl Grab {
         }
     }
 
+    /// How many of the ring's devices are held back so far.
+    pub fn held(&self) -> usize {
+        match (&self.x, self.mode) {
+            (_, Mode::Failed) => 0,
+            (Some(x), _) => x.ids.len(),
+            _ => self.files.len(),
+        }
+    }
+
     /// True once the ring's own input really is held back.
     pub fn active(&self) -> bool {
         match (&self.x, self.mode) {

@@ -117,5 +117,14 @@ checked.
   devices.
 - Left alone, GNOME treats report 1 as a touchscreen, so strokes and taps land on whatever is
   under the mapped point of the screen.
+- GNOME hides the mouse cursor whenever a touchscreen is plugged in, and the ring is one each
+  time it connects. The cursor comes back on the next movement of a mouse. JX11 Control makes
+  that movement itself once it has taken the ring over.
+- The link dropped three times running, each about ten seconds after the ring woke and
+  reconnected, while a script was reading every readable characteristic three seconds into
+  each connection and the ring was in use. Each time the reads stopped part-way. The same
+  reads went through whenever the ring was left alone, and hours of scrolling on a settled
+  connection dropped nothing. Not proven to be the cause, but do not read from the ring in
+  the first seconds of a connection or while it is sending strokes.
 - The Power bit of report 2 would reach the desktop as the power key. JX11 Control maps it to
   nothing by default.

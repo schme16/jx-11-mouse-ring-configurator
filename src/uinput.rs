@@ -96,6 +96,14 @@ impl Uinput {
         self.sync();
     }
 
+    /// Moves the pointer a hair and back. Desktops hide the cursor when a touchscreen is plugged
+    /// in, which is what the ring looks like each time it connects, and show it again on the
+    /// next movement of a mouse: this is that movement.
+    pub fn stir(&mut self) {
+        self.motion(2, 0);
+        self.motion(-2, 0);
+    }
+
     /// Scrolls by notches: positive is up or right. Fractions of a notch go out as smooth scrolling
     /// and add up to whole notches for programs that only understand those.
     pub fn scroll(&mut self, notches: f32, horizontal: bool) {

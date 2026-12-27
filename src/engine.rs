@@ -174,6 +174,11 @@ struct Session<'a> {
 /// Long enough for every program to notice a key before it is released.
 const TAP: Duration = Duration::from_millis(12);
 
+/// How long after the ring's devices are taken over to stir the pointer, so the cursor the
+/// desktop hid when the ring appeared comes back. Twice, because the desktop can notice the
+/// ring a moment after the takeover as well as before it.
+const CURSOR_BACK: [Duration; 2] = [Duration::from_millis(150), Duration::from_millis(1000)];
+
 impl Session<'_> {
     fn acting(&self) -> bool {
         self.uinput.is_some() && self.grab.as_ref().is_some_and(|g| g.active())
@@ -340,6 +345,8 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
         s.problem = problem;
     });
     let mut generation = u64::MAX;
+    let mut held = 0;
+    let mut stir: Vec<Instant> = Vec::new();
     while !QUIT.load(Ordering::Relaxed) {
         let g = shared.generation.load(Ordering::Relaxed);
         if g != generation {
@@ -358,22 +365,37 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
             }
             publish_takeover(shared, &sess.grab, take_over);
         }
-        if let Some(g) = recognizer.poll(Instant::now()) {
-            sess.trigger(&g.kind.id(), Phase::Once);
+        // On every pass, not only the idle ones: a wheel kept spinning leaves none.
+        if let Some(grab) = &mut sess.grab {
+            let before = (grab.mode, grab.detail.clone());
+            grab.ensure();
+            if (grab.mode, grab.detail.clone()) != before {
+                publish_takeover(shared, &sess.grab, true);
+            }
         }
-        // Wake in time to report taps that are waiting to settle.
-        let wait = recognizer.due_in(Instant::now()).map(|d| d.as_millis() as i32 + 1).unwrap_or(250).min(250);
-        match reader.read(wait) {
-            Read1::Gone => break,
-            Read1::Idle => {
-                if let Some(grab) = &mut sess.grab {
-                    let before = (grab.mode, grab.detail.clone());
-                    grab.ensure();
-                    if (grab.mode, grab.detail.clone()) != before {
-                        publish_takeover(shared, &sess.grab, true);
-                    }
+        let now = Instant::now();
+        let now_held = sess.grab.as_ref().map_or(0, |g| g.held());
+        if now_held > held {
+            stir = CURSOR_BACK.iter().map(|d| now + *d).collect();
+        }
+        held = now_held;
+        if stir.first().is_some_and(|t| now >= *t) {
+            stir.retain(|t| now < *t);
+            if sess.acting() && sess.held.is_empty() {
+                if let Some(u) = sess.uinput.as_mut() {
+                    u.stir();
                 }
             }
+        }
+        if let Some(g) = recognizer.poll(now) {
+            sess.trigger(&g.kind.id(), Phase::Once);
+        }
+        // Wake in time to report taps that are waiting to settle, and to stir the pointer.
+        let due = [recognizer.due_in(now), stir.first().map(|t| t.saturating_duration_since(now))];
+        let wait = due.iter().flatten().min().map(|d| d.as_millis() as i32 + 1).unwrap_or(250).min(250);
+        match reader.read(wait) {
+            Read1::Gone => break,
+            Read1::Idle => {}
             Read1::Report(bytes) => {
                 shared.broadcast(&Msg::Report { hex: ring::hex(&bytes) });
                 for ev in decoder.feed(&bytes) {
@@ -458,12 +480,9 @@ pub fn device_loop(shared: &Arc<Shared>) {
             };
             session(shared, dev, &mut uinput);
         }
-        for _ in 0..4 {
-            if QUIT.load(Ordering::Relaxed) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
+        // Short, because until the ring is found and taken over the desktop has it as a
+        // touchscreen.
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
