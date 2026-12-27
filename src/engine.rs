@@ -13,11 +13,48 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub static QUIT: AtomicBool = AtomicBool::new(false);
+/// The signal that asked the service to stop, if one did.
+pub static SIGNAL: AtomicI32 = AtomicI32::new(0);
+static WHY: Mutex<String> = Mutex::new(String::new());
+
+/// Asks the service to stop, keeping the first reason given for the log.
+pub fn quit(why: &str) {
+    if let Ok(mut w) = WHY.lock() {
+        if w.is_empty() {
+            *w = why.to_string();
+        }
+    }
+    QUIT.store(true, Ordering::Relaxed);
+}
+
+/// Why the service is stopping, for the log.
+pub fn why_quit() -> String {
+    let why = WHY.lock().map(|w| w.clone()).unwrap_or_default();
+    match (why.is_empty(), SIGNAL.load(Ordering::Relaxed)) {
+        (false, _) => why,
+        (true, 0) => "no reason recorded".into(),
+        (true, s) => format!("signal {s}"),
+    }
+}
+
+/// Who is on the other end of a connection: its process id and command line.
+fn peer(stream: &UnixStream) -> String {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: cred and len are valid for the call and len says how big cred is.
+    let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut libc::ucred as *mut libc::c_void, &mut len) } == 0;
+    if !ok {
+        return "an unknown program".into();
+    }
+    let cmd = std::fs::read(format!("/proc/{}/cmdline", cred.pid)).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
+    format!("pid {} ({cmd})", cred.pid)
+}
 
 /// What the service remembers between runs. The config file belongs to the settings window.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -146,12 +183,15 @@ impl Shared {
         self.update(|s| s.config_error = error);
     }
 
-    pub fn handle(&self, cmd: Cmd) {
+    pub fn handle(&self, cmd: Cmd, who: &str) {
         match cmd {
             Cmd::Reload => self.reload(),
             Cmd::Profile { name } => self.set_profile(&name),
-            Cmd::Pause { on } => self.set_paused(on),
-            Cmd::Quit => QUIT.store(true, Ordering::Relaxed),
+            Cmd::Pause { on } => {
+                crate::log::line(&format!("{} by {who}", if on { "Paused" } else { "Resumed" }));
+                self.set_paused(on)
+            }
+            Cmd::Quit => quit(&format!("asked to stop by {who}")),
         }
     }
 }
@@ -225,6 +265,9 @@ impl Session<'_> {
             Phase::Up => "up",
             Phase::Once => "once",
         };
+        if phase != Phase::Up {
+            crate::log::line(&format!("  {id}: {did}{}", if acting && action.is_some() { "" } else { " (not acted on)" }));
+        }
         self.shared.broadcast(&Msg::Fired { trigger: id.to_string(), phase: phase_name.into(), did, acted: acting && action.is_some() });
         if phase == Phase::Up {
             self.release(id);
@@ -322,6 +365,7 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
         Ok(r) => r,
         Err(e) => {
             let why = explain_open(&dev.hidraw.display().to_string(), &e);
+            crate::log::line(&format!("Ring found but not opened: {why}"));
             shared.update(|s| s.problem = Some(why));
             return;
         }
@@ -344,6 +388,9 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
         s.descriptor = dev.descriptor.iter().map(|b| format!("{b:02x}")).collect();
         s.problem = problem;
     });
+    crate::log::line(&format!("Ring connected: {} at {}, {} input devices{}", dev.name, dev.hidraw.display(), dev.inputs.len(), sess.shared.status().problem.map(|p| format!(". Problem: {p}")).unwrap_or_default()));
+    let began = Instant::now();
+    let (mut reports, mut last_report) = (0u32, began);
     let mut generation = u64::MAX;
     let mut held = 0;
     let mut stir: Vec<Instant> = Vec::new();
@@ -397,6 +444,8 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
             Read1::Gone => break,
             Read1::Idle => {}
             Read1::Report(bytes) => {
+                reports += 1;
+                last_report = Instant::now();
                 shared.broadcast(&Msg::Report { hex: ring::hex(&bytes) });
                 for ev in decoder.feed(&bytes) {
                     match ev {
@@ -437,6 +486,12 @@ fn session(shared: &Arc<Shared>, dev: RingDev, uinput: &mut Option<Uinput>) {
     }
     sess.release_all();
     sess.grab = None;
+    crate::log::line(&format!(
+        "Ring {} after {:.1} s and {reports} reports, the last {:.1} s before",
+        if QUIT.load(Ordering::Relaxed) { "let go of" } else { "gone" },
+        began.elapsed().as_secs_f32(),
+        last_report.elapsed().as_secs_f32()
+    ));
     shared.update(|s| {
         s.attached = false;
         s.takeover = "off".into();
@@ -459,6 +514,10 @@ fn publish_takeover(shared: &Arc<Shared>, grab: &Option<Grab>, wanted: bool) {
         None if !wanted => ("off", "Taking over the ring is switched off in Settings, so it behaves as it does without this app.".to_string()),
         None => ("failed", "The virtual input device could not be made.".to_string()),
     };
+    let before = shared.status();
+    if (before.takeover.as_str(), &before.takeover_detail) != (mode, &detail) {
+        crate::log::line(&format!("Takeover {mode}: {detail}"));
+    }
     shared.update(|s| {
         s.takeover = mode.into();
         s.takeover_detail = detail;
@@ -526,6 +585,7 @@ fn serve(shared: Arc<Shared>, stream: UnixStream) {
     let first = serde_json::to_string(&Msg::Status(shared.status())).unwrap_or_default();
     let _ = tx.send(first);
     shared.clients.lock().unwrap().push(tx);
+    let who = peer(&stream);
     let Ok(mut out) = stream.try_clone() else { return };
     std::thread::spawn(move || {
         for line in rx {
@@ -537,7 +597,7 @@ fn serve(shared: Arc<Shared>, stream: UnixStream) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { break };
         if let Ok(cmd) = serde_json::from_str::<Cmd>(&line) {
-            shared.handle(cmd);
+            shared.handle(cmd, &who);
         }
     }
 }

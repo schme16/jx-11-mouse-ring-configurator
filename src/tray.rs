@@ -102,7 +102,7 @@ impl ksni::Tray for Tray {
         items.push(
             StandardItem {
                 label: "Quit".into(),
-                activate: Box::new(|_| crate::engine::QUIT.store(true, std::sync::atomic::Ordering::Relaxed)),
+                activate: Box::new(|_| crate::engine::quit("Quit was chosen in the tray menu")),
                 ..Default::default()
             }
             .into(),

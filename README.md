@@ -58,6 +58,7 @@ jx11-control                 open the window, starting the service if needed
 jx11-control --background    run only the background service (what starts at login)
 jx11-control status          how the ring and the service are
 jx11-control monitor         print each ring control as it is used, with the raw reports
+jx11-control log             print the last things the background service did
 jx11-control descriptor      print the ring's HID report layout
 jx11-control profile NAME    switch profile
 jx11-control pause | resume  hand the ring back to its built-in behaviour, or take it over again

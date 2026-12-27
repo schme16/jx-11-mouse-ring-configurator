@@ -120,11 +120,15 @@ checked.
 - GNOME hides the mouse cursor whenever a touchscreen is plugged in, and the ring is one each
   time it connects. The cursor comes back on the next movement of a mouse. JX11 Control makes
   that movement itself once it has taken the ring over.
-- The link dropped three times running, each about ten seconds after the ring woke and
-  reconnected, while a script was reading every readable characteristic three seconds into
-  each connection and the ring was in use. Each time the reads stopped part-way. The same
-  reads went through whenever the ring was left alone, and hours of scrolling on a settled
-  connection dropped nothing. Not proven to be the cause, but do not read from the ring in
-  the first seconds of a connection or while it is sending strokes.
+- The link drops in bursts. Twice in one afternoon it dropped three to five times within a
+  few minutes, then held for half an hour or more of use. Both bursts began with the first
+  use after a long rest: once as the ring woke from sleep, once after nine idle minutes on
+  a live connection. The one drop caught in a Bluetooth trace was a supervision timeout
+  (reason 0x08): the ring stopped being heard for three seconds. The connection runs at an
+  8.75 ms interval with a peripheral latency of 100 and a 3 s timeout, which lets the ring
+  sleep through 875 ms at a time. The computer's adapter was a MediaTek MT7922. Whether the
+  ring, the adapter or those settings are at fault is not known.
+- A script that read every readable characteristic three seconds into each connection was
+  running during the first burst and not the second, so it was not the cause.
 - The Power bit of report 2 would reach the desktop as the power key. JX11 Control maps it to
   nothing by default.

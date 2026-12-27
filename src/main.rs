@@ -14,6 +14,7 @@ mod hid;
 mod icon;
 mod ipc;
 mod keys;
+mod log;
 mod ring;
 mod setup;
 mod tray;
@@ -32,6 +33,7 @@ Usage: jx11-control [command]
   --background       Run only the background service (what starts at login)
   status             Say how the ring and the service are
   monitor            Print each ring control as it is used, with the raw reports
+  log                Print the last things the background service did
   descriptor         Print the ring's HID report layout
   profile NAME       Switch to a profile
   pause | resume     Hand the ring back to its built-in behaviour, or take it over again
@@ -42,7 +44,8 @@ Usage: jx11-control [command]
   --version          Print the version
 ";
 
-extern "C" fn on_signal(_: libc::c_int) {
+extern "C" fn on_signal(signal: libc::c_int) {
+    engine::SIGNAL.store(signal, Ordering::Relaxed);
     engine::QUIT.store(true, Ordering::Relaxed);
 }
 
@@ -128,6 +131,10 @@ fn run_service() -> i32 {
         libc::signal(libc::SIGINT, handler);
         libc::signal(libc::SIGHUP, handler);
     }
+    log::open();
+    // A panic would otherwise go unseen: the service has nowhere to print.
+    std::panic::set_hook(Box::new(|info| log::line(&format!("Crashed: {info}"))));
+    log::line(&format!("Service started, version {}, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     let shared = engine::Shared::new();
     {
         let s = shared.clone();
@@ -145,6 +152,7 @@ fn run_service() -> i32 {
         tray::start(&shared);
     }
     engine::device_loop(&shared);
+    log::line(&format!("Service stopping: {}", engine::why_quit()));
     let _ = std::fs::remove_file(ipc::socket_path());
     0
 }
@@ -288,6 +296,13 @@ fn main() {
         Some("--background") => run_service(),
         Some("status") => print_status(),
         Some("monitor") => monitor(),
+        Some("log") => {
+            println!("{}", log::path().display());
+            for l in log::tail(60) {
+                println!("{l}");
+            }
+            0
+        }
         Some("descriptor") => descriptor(),
         Some("profile") => match args.get(1) {
             Some(name) => tell(Cmd::Profile { name: name.clone() }),
