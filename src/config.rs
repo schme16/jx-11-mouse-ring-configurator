@@ -165,11 +165,13 @@ pub struct Settings {
     /// Treat Volume Up and Volume Down as one control. The ring's camera key sends them in
     /// turn, so that a phone's volume does not drift.
     pub merge_volume: bool,
+    /// The window's colours: system, dark or light.
+    pub theme: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { device: "JX-".into(), take_over: true, auto_switch: true, low_battery: 15, swipe_threshold: 0.06, tray_icon: true, merge_volume: true }
+        Settings { device: "JX-".into(), take_over: true, auto_switch: true, low_battery: 15, swipe_threshold: 0.06, tray_icon: true, merge_volume: true, theme: "system".into() }
     }
 }
 
