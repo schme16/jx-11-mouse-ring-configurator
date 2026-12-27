@@ -126,6 +126,10 @@ tools/fake_ring.py up down tap key:e9   # a stand-in ring through /dev/uhid, for
 | `src/uinput.rs` | The virtual keyboard and mouse |
 | `src/bluez.rs` | BlueZ over D-Bus |
 | `src/ui/` | The settings window |
+| `src/ui/theme.rs` | Its colours and type |
+
+The window's look follows Frameling: its Midnight Sketchbook and Paper and Honey colours, and
+Nunito, which is in `assets/fonts` with its SIL Open Font License.
 
 ## Limits
 
